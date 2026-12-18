@@ -18,6 +18,7 @@
     :root { --bg: #151614; --card: #1f201d; --text: #ecebe6; --muted: #9a998f;
       --accent: #4fb596; --accent-soft: #23362f; --line: #2e2f2b; --late: #ef6f5f; --soon: #e0a84a; }
   }
+  [hidden] { display: none !important; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; background: var(--bg); color: var(--text);
     font: 17px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -65,8 +66,8 @@
   #input:focus { outline: 2px solid var(--accent); border-color: transparent; }
   .round { flex: none; width: 50px; height: 50px; border-radius: 50%; border: 0; font-size: 22px;
     display: grid; place-items: center; }
-  #mic { background: var(--accent); color: #fff; }
-  #mic.listening { background: var(--danger); animation: pulse 1.2s infinite; }
+  #mic, #iMic { background: var(--accent); color: #fff; }
+  #mic.listening, #iMic.listening { background: var(--danger); animation: pulse 1.2s infinite; }
   @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(192,57,43,.5)} 70%{box-shadow:0 0 0 14px rgba(192,57,43,0)} 100%{box-shadow:0 0 0 0 rgba(192,57,43,0)} }
   #add { background: var(--accent-soft); color: var(--accent); }
   .opts { display: flex; gap: 8px; margin-top: 8px; align-items: center; font-size: 14px; color: var(--muted); }
@@ -89,6 +90,23 @@
   .btn.danger { background: none; color: var(--danger); }
   .menu-list button { display: block; width: 100%; text-align: left; background: none; border: 0;
     color: var(--text); font: inherit; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+  .seg { display: flex; background: var(--line); border-radius: 12px; padding: 3px; margin-bottom: 10px; }
+  .seg button { flex: 1; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; padding: 8px; border-radius: 10px; }
+  .seg button.on { background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,.12); font-weight: 600; }
+  .fab { position: fixed; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 10;
+    border: 0; border-radius: 999px; background: var(--accent); color: #fff; font: inherit; font-weight: 600;
+    padding: 16px 22px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+  .idea { background: var(--card); border-radius: 14px; margin: 8px 0; padding: 12px 14px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .idea .title { font-weight: 600; }
+  .idea .excerpt { color: var(--muted); font-size: 14px; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #ideaDlg { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0;
+    padding: calc(14px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom)); }
+  #ideaDlg[open] { display: flex; flex-direction: column; }
+  #ideaDlg .grow { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  #iBody { flex: 1; min-height: 160px; font-size: 16px; line-height: 1.5; }
+  .two { display: flex; gap: 8px; } .two > div { flex: 1; min-width: 0; }
+  .dictbar { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .dictbar .hint { flex: 1; margin: 0; }
   .toast { position: fixed; left: 50%; bottom: calc(160px + env(safe-area-inset-bottom)); transform: translateX(-50%);
     background: var(--text); color: var(--bg); padding: 10px 14px; border-radius: 10px; font-size: 15px;
     display: none; gap: 12px; align-items: center; z-index: 20; }
@@ -99,15 +117,19 @@
 <header>
   <h1><span>Pense-bête <span class="count" id="count"></span></span>
     <button class="menu-btn" id="menuBtn" aria-label="Menu">⋯</button></h1>
+  <div class="seg"><button id="segTasks">✅ Tâches</button><button id="segIdeas">💡 Idées</button></div>
   <nav class="tabs" id="tabs"></nav>
 </header>
 
 <main>
   <ul id="todo"></ul>
   <div id="doneWrap"></div>
+  <div id="ideasView" hidden></div>
 </main>
 
-<div class="composer">
+<button class="fab" id="newIdea" hidden>＋ Nouvelle idée</button>
+
+<div class="composer" id="composer">
   <div class="row">
     <input id="input" placeholder="Nouvelle tâche…" autocomplete="off" enterkeyhint="done">
     <button class="round" id="mic" aria-label="Dicter">🎤</button>
@@ -144,10 +166,39 @@
   </div>
 </dialog>
 
+<dialog id="ideaDlg">
+  <div class="grow">
+    <label for="iTitle">Titre</label>
+    <input id="iTitle" placeholder="ex. Mode hors ligne pour l'appli randos">
+    <div class="two">
+      <div><label for="iProject">Projet</label><input id="iProject" list="projList" placeholder="Nouveau projet"><datalist id="projList"></datalist></div>
+      <div><label for="iType">Type</label><select id="iType"><option>Nouvelle appli</option><option>Amélioration</option><option>Bug à corriger</option><option>Note</option></select></div>
+    </div>
+    <label for="iBody">Idée (dicte librement, même longuement)</label>
+    <textarea id="iBody" placeholder="Décris ce que tu veux, pour qui, ce que ça doit faire…"></textarea>
+    <div class="dictbar">
+      <button class="round" id="iMic" aria-label="Dicter">🎤</button>
+      <div class="hint" id="iHint">Appuie sur 🎤 : la dictée s'ajoute à la fin du texte.</div>
+    </div>
+  </div>
+  <div class="actions">
+    <button class="btn danger" id="iDelete">Supprimer</button>
+    <span>
+      <button class="btn ghost" id="iShare">Partager .md</button>
+      <button class="btn primary" id="iSave">Enregistrer</button>
+    </span>
+  </div>
+  <div class="actions" style="margin-top:6px">
+    <button class="btn ghost" id="iCopy">Copier le texte</button>
+    <button class="btn ghost" id="iDownload">Télécharger .md</button>
+  </div>
+</dialog>
+
 <dialog id="menuDlg">
   <h2>Options</h2>
   <div class="menu-list">
     <button id="mLists">Gérer les listes</button>
+    <button id="mExportIdeas">Partager toutes les idées (un seul .md)</button>
     <button id="mExport">Sauvegarder (exporter un fichier)</button>
     <button id="mImport">Restaurer une sauvegarde</button>
     <button id="mHelp">Aide</button>
@@ -171,6 +222,7 @@
   Dis « <i>et puis</i> » pour dicter plusieurs tâches d'un coup.</p>
   <p>📅 Dans la dictée, « <i>pour demain</i> », « <i>pour vendredi</i> » ou « <i>pour le 15</i> » fixent l'échéance.</p>
   <p>🔴 Dis « <i>urgent</i> » ou « <i>priorité haute</i> » (ou « <i>pas urgent</i> », « <i>priorité basse</i> ») pour la priorité. Touche le drapeau d'une tâche pour changer sa priorité.</p>
+  <p>💡 Onglet <b>Idées</b> : dicte une idée d'appli ou d'amélioration, puis <i>Partager .md</i> pour l'envoyer vers Drive, Gmail, Syncthing… ou directement dans l'appli Claude.</p>
   <p>✔︎ Touche le rond pour cocher, touche le texte pour modifier.</p>
   <p>📱 Pour l'installer : menu de Chrome ⋮ → <i>Ajouter à l'écran d'accueil</i>.</p>
   <p>💾 Les tâches restent sur ce téléphone. Pense à <i>Sauvegarder</i> de temps en temps.</p>
@@ -200,7 +252,8 @@
       save();
     }
   }
-  function migrate() { state.tasks.forEach(t => { if (![1,2,3].includes(t.prio)) t.prio = 2; }); }
+  function migrate() { if (!Array.isArray(state.ideas)) state.ideas = []; if (!state.mode) state.mode = 'tasks';
+    state.tasks.forEach(t => { if (![1,2,3].includes(t.prio)) t.prio = 2; }); }
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); }
     catch (e) { toast('Enregistrement impossible sur cet appareil'); }
@@ -270,6 +323,12 @@
     return a.created - b.created;
   }
   function render() {
+    const ideas = state.mode === 'ideas';
+    $('segTasks').classList.toggle('on', !ideas); $('segIdeas').classList.toggle('on', ideas);
+    $('tabs').hidden = ideas; $('todo').hidden = ideas; $('doneWrap').hidden = ideas;
+    $('composer').hidden = ideas; $('ideasView').hidden = !ideas; $('newIdea').hidden = !ideas;
+    document.body.style.paddingBottom = ideas ? 'calc(100px + env(safe-area-inset-bottom))' : '';
+    if (ideas) { renderIdeas(); return; }
     // onglets
     const tabs = $('tabs'); tabs.innerHTML = '';
     ['Tout', ...state.lists].forEach(name => {
@@ -493,6 +552,130 @@
     if (!n || n === 'Tout' || state.lists.includes(n)) return;
     state.lists.push(n); $('newListName').value = ''; save(); renderLists(); render();
   };
+
+  // ---------- Idées ----------
+  $('segTasks').onclick = () => { state.mode = 'tasks'; save(); render(); };
+  $('segIdeas').onclick = () => { state.mode = 'ideas'; save(); render(); };
+  const fmtDate = ts => new Date(ts).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  function renderIdeas() {
+    $('count').textContent = state.ideas.length ? `· ${state.ideas.length}` : '';
+    const v = $('ideasView'); v.innerHTML = '';
+    if (!state.ideas.length) { v.innerHTML = '<div class="empty"><b>💡</b>Aucune idée pour l\'instant.<br>Appuie sur « Nouvelle idée » et dicte.</div>'; return; }
+    [...state.ideas].sort((a, b) => b.updated - a.updated).forEach(i => {
+      const d = document.createElement('div'); d.className = 'idea';
+      const t = document.createElement('div'); t.className = 'title'; t.textContent = i.title || '(sans titre)';
+      const m = document.createElement('div'); m.className = 'meta';
+      if (i.project) { const p = document.createElement('span'); p.className = 'pill'; p.textContent = i.project; m.appendChild(p); }
+      const ty = document.createElement('span'); ty.textContent = i.type; m.appendChild(ty);
+      const dt = document.createElement('span'); dt.textContent = fmtDate(i.updated); m.appendChild(dt);
+      if (i.sharedAt) { const sh = document.createElement('span'); sh.textContent = '✓ partagée'; m.appendChild(sh); }
+      const ex = document.createElement('div'); ex.className = 'excerpt'; ex.textContent = i.body;
+      d.append(t, m, ex); d.onclick = () => openIdea(i);
+      v.appendChild(d);
+    });
+  }
+  let curIdea = null;
+  function openIdea(i) {
+    curIdea = i || null;
+    $('iTitle').value = i ? i.title : ''; $('iProject').value = i ? i.project : '';
+    $('iType').value = i ? i.type : 'Nouvelle appli'; $('iBody').value = i ? i.body : '';
+    $('iDelete').style.visibility = i ? 'visible' : 'hidden';
+    const dl = $('projList'); dl.innerHTML = '';
+    [...new Set(state.ideas.map(x => x.project).filter(Boolean))].forEach(p => { const o = document.createElement('option'); o.value = p; dl.appendChild(o); });
+    $('iHint').textContent = 'Appuie sur 🎤 : la dictée s\'ajoute à la fin du texte.';
+    $('ideaDlg').showModal();
+    if (!i) setTimeout(() => $('iTitle').focus(), 50);
+  }
+  $('newIdea').onclick = () => openIdea(null);
+  function saveIdea(silent) {
+    const title = $('iTitle').value.trim(), body = $('iBody').value.trim();
+    if (!title && !body) return null;
+    if (!curIdea) { curIdea = { id: uid(), created: Date.now() }; state.ideas.push(curIdea); }
+    Object.assign(curIdea, { title: cap(title) || cap(body.split(/[.!?\n]/)[0].slice(0, 60)), project: $('iProject').value.trim(),
+      type: $('iType').value, body, updated: Date.now() });
+    save(); $('iDelete').style.visibility = 'visible';
+    if (!silent) toast('Idée enregistrée');
+    return curIdea;
+  }
+  function stopIdeaMic() { if (iListening && iRec) iRec.stop(); }
+  $('iSave').onclick = () => { stopIdeaMic(); if (saveIdea()) { $('ideaDlg').close(); render(); } else $('ideaDlg').close(); };
+  $('ideaDlg').addEventListener('cancel', e => { stopIdeaMic(); saveIdea(true); render(); });
+  $('iDelete').onclick = () => {
+    if (!curIdea || !confirm('Supprimer cette idée ?')) return;
+    const i = curIdea, idx = state.ideas.indexOf(i);
+    state.ideas.splice(idx, 1); save(); $('ideaDlg').close(); render();
+    toast('Idée supprimée', () => { state.ideas.splice(idx, 0, i); save(); render(); });
+  };
+  const slug = s => (s || 'idee').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'idee';
+  function ideaMd(i, level = 1) {
+    const h = '#'.repeat(level);
+    const d = new Date(i.updated);
+    return `${h} ${i.title}\n\n` +
+      (i.project ? `- **Projet** : ${i.project}\n` : '') +
+      `- **Type** : ${i.type}\n- **Date** : ${iso(d)} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}\n` +
+      `- **Source** : dictée sur téléphone (Pense-bête) — texte brut, à reformuler si besoin\n\n` +
+      `${h}# Description\n\n${i.body}\n`;
+  }
+  const ideaName = i => `${iso(new Date(i.updated))}-${i.project ? slug(i.project) + '-' : ''}${slug(i.title)}.md`;
+  async function shareText(text, name, title) {
+    const file = new File([text], name, { type: 'text/plain' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+    }
+    if (navigator.share) { try { await navigator.share({ title, text }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
+    download(text, name); return true;
+  }
+  function download(text, name) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+    a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  $('iShare').onclick = async () => {
+    stopIdeaMic(); const i = saveIdea(true); if (!i) return;
+    if (await shareText(ideaMd(i), ideaName(i), i.title)) { i.sharedAt = Date.now(); save(); }
+  };
+  $('iDownload').onclick = () => { stopIdeaMic(); const i = saveIdea(true); if (!i) return; download(ideaMd(i), ideaName(i)); i.sharedAt = Date.now(); save(); toast('Fichier .md téléchargé'); };
+  $('iCopy').onclick = async () => {
+    const i = saveIdea(true); if (!i) return;
+    try { await navigator.clipboard.writeText(ideaMd(i)); toast('Texte copié'); } catch (e) { toast('Copie impossible ici'); }
+  };
+  $('mExportIdeas').onclick = async () => {
+    if (!state.ideas.length) { toast('Aucune idée à partager'); return; }
+    const all = `# Idées — export du ${iso(new Date())}\n\n` + [...state.ideas].sort((a, b) => a.created - b.created).map(i => ideaMd(i, 2)).join('\n---\n\n');
+    $('menuDlg').close();
+    await shareText(all, `idees-${iso(new Date())}.md`, 'Idées');
+  };
+  // Dictée longue pour les idées : s'ajoute à la fin, relance tant qu'on n'a pas arrêté
+  let iRec = null, iListening = false, iWant = false, iBase = '';
+  if (SR) {
+    iRec = new SR(); iRec.lang = 'fr-FR'; iRec.interimResults = true; iRec.continuous = true;
+    let committed = '';
+    iRec.onstart = () => { iListening = true; $('iMic').classList.add('listening'); $('iHint').textContent = 'Je t\'écoute… appuie à nouveau pour arrêter.'; };
+    iRec.onresult = e => {
+      let fin = '', interim = '';
+      for (let k = e.resultIndex; k < e.results.length; k++) {
+        if (e.results[k].isFinal) fin += e.results[k][0].transcript; else interim += e.results[k][0].transcript;
+      }
+      if (fin) committed = (committed + ' ' + fin.trim()).trim();
+      const add = (committed + ' ' + interim.trim()).trim();
+      $('iBody').value = iBase + (iBase && add ? (/[.!?]$/.test(iBase) ? ' ' : ' ') : '') + add;
+      $('iBody').scrollTop = $('iBody').scrollHeight;
+    };
+    iRec.onerror = e => { if (e.error === 'not-allowed') { iWant = false; $('iHint').textContent = 'Autorise le micro pour ce site dans Chrome.'; } };
+    iRec.onend = () => {
+      iListening = false;
+      if (iWant) { iBase = $('iBody').value.trim(); committed = ''; try { iRec.start(); return; } catch (e) {} }
+      $('iMic').classList.remove('listening');
+      $('iHint').textContent = 'Dictée arrêtée. Relis, corrige si besoin, puis Enregistrer ou Partager.';
+      saveIdea(true);
+    };
+    $('iMic').onclick = () => {
+      if (iListening || iWant) { iWant = false; iRec.stop(); return; }
+      iWant = true; iBase = $('iBody').value.trim(); committed = '';
+      try { iRec.start(); } catch (e) { $('iHint').textContent = 'Micro occupé, réessaie.'; }
+    };
+  } else {
+    $('iMic').onclick = () => { $('iBody').focus(); $('iHint').textContent = 'Utilise le micro du clavier pour dicter.'; };
+  }
 
   // ---------- Démarrage ----------
   load(); migrate(); render();
