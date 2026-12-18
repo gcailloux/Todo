@@ -189,15 +189,36 @@
     </span>
   </div>
   <div class="actions" style="margin-top:6px">
-    <button class="btn ghost" id="iCopy">Copier le texte</button>
+    <button class="btn ghost" id="iPush">☁️ GitHub</button>
+    <button class="btn ghost" id="iCopy">Copier</button>
     <button class="btn ghost" id="iDownload">Télécharger .md</button>
   </div>
+</dialog>
+
+<dialog id="ghDlg">
+  <h2>Synchronisation GitHub</h2>
+  <p style="font-size:14px;color:var(--muted);margin:0">Chaque idée est envoyée comme fichier .md dans le dossier <code>idees/</code> d'un dépôt <b>privé</b>.</p>
+  <label for="ghRepo">Dépôt (propriétaire/nom)</label>
+  <input id="ghRepo" placeholder="gcailloux/idees" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <label for="ghToken">Jeton d'accès (fine-grained, limité à ce dépôt, Contents : Read and write)</label>
+  <input id="ghToken" type="password" placeholder="github_pat_…" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:15px;margin-top:12px">
+    <input type="checkbox" id="ghAuto" style="width:auto"> Envoyer automatiquement à chaque enregistrement</label>
+  <div class="hint" id="ghHint"></div>
+  <div class="actions">
+    <button class="btn danger" id="ghForget">Oublier le jeton</button>
+    <span><button class="btn ghost" id="ghTest">Tester</button>
+    <button class="btn primary" id="ghSave">Enregistrer</button></span>
+  </div>
+  <div class="actions" style="margin-top:6px"><button class="btn ghost" id="ghPushAll">Envoyer les idées en attente</button>
+    <button class="btn ghost" id="ghClose">Fermer</button></div>
 </dialog>
 
 <dialog id="menuDlg">
   <h2>Options</h2>
   <div class="menu-list">
     <button id="mLists">Gérer les listes</button>
+    <button id="mGh">Synchronisation GitHub des idées</button>
     <button id="mExportIdeas">Partager toutes les idées (un seul .md)</button>
     <button id="mExport">Sauvegarder (exporter un fichier)</button>
     <button id="mImport">Restaurer une sauvegarde</button>
@@ -223,6 +244,7 @@
   <p>📅 Dans la dictée, « <i>pour demain</i> », « <i>pour vendredi</i> » ou « <i>pour le 15</i> » fixent l'échéance.</p>
   <p>🔴 Dis « <i>urgent</i> » ou « <i>priorité haute</i> » (ou « <i>pas urgent</i> », « <i>priorité basse</i> ») pour la priorité. Touche le drapeau d'une tâche pour changer sa priorité.</p>
   <p>💡 Onglet <b>Idées</b> : dicte une idée d'appli ou d'amélioration, puis <i>Partager .md</i> pour l'envoyer vers Drive, Gmail, Syncthing… ou directement dans l'appli Claude.</p>
+  <p>☁️ Menu ⋯ → <i>Synchronisation GitHub</i> : tes idées partent toutes seules dans ton dépôt privé, où Claude peut les lire.</p>
   <p>✔︎ Touche le rond pour cocher, touche le texte pour modifier.</p>
   <p>📱 Pour l'installer : menu de Chrome ⋮ → <i>Ajouter à l'écran d'accueil</i>.</p>
   <p>💾 Les tâches restent sur ce téléphone. Pense à <i>Sauvegarder</i> de temps en temps.</p>
@@ -568,7 +590,9 @@
       if (i.project) { const p = document.createElement('span'); p.className = 'pill'; p.textContent = i.project; m.appendChild(p); }
       const ty = document.createElement('span'); ty.textContent = i.type; m.appendChild(ty);
       const dt = document.createElement('span'); dt.textContent = fmtDate(i.updated); m.appendChild(dt);
-      if (i.sharedAt) { const sh = document.createElement('span'); sh.textContent = '✓ partagée'; m.appendChild(sh); }
+      if (ghReady() || i.ghAt) { const g = document.createElement('span');
+        g.textContent = i.ghAt && !i.ghDirty ? '☁️ sur GitHub' : '⏳ à envoyer'; m.appendChild(g); }
+      else if (i.sharedAt) { const sh = document.createElement('span'); sh.textContent = '✓ partagée'; m.appendChild(sh); }
       const ex = document.createElement('div'); ex.className = 'excerpt'; ex.textContent = i.body;
       d.append(t, m, ex); d.onclick = () => openIdea(i);
       v.appendChild(d);
@@ -592,8 +616,9 @@
     if (!title && !body) return null;
     if (!curIdea) { curIdea = { id: uid(), created: Date.now() }; state.ideas.push(curIdea); }
     Object.assign(curIdea, { title: cap(title) || cap(body.split(/[.!?\n]/)[0].slice(0, 60)), project: $('iProject').value.trim(),
-      type: $('iType').value, body, updated: Date.now() });
-    save(); $('iDelete').style.visibility = 'visible';
+      type: $('iType').value, body, updated: Date.now(), ghDirty: true });
+    save();
+    if (state.gh && state.gh.auto && ghReady()) pushIdea(curIdea, true); $('iDelete').style.visibility = 'visible';
     if (!silent) toast('Idée enregistrée');
     return curIdea;
   }
@@ -677,8 +702,90 @@
     $('iMic').onclick = () => { $('iBody').focus(); $('iHint').textContent = 'Utilise le micro du clavier pour dicter.'; };
   }
 
+  // ---------- GitHub ----------
+  const TKEY = 'pense-bete-gh-token';   // jeton gardé à part : jamais inclus dans les sauvegardes
+  const getToken = () => { try { return localStorage.getItem(TKEY) || ''; } catch (e) { return ''; } };
+  const ghReady = () => !!(state.gh && state.gh.repo && getToken());
+  function b64(text) { const bytes = new TextEncoder().encode(text); let bin = ''; bytes.forEach(b => bin += String.fromCharCode(b)); return btoa(bin); }
+  async function gh(method, path, body, repo, token) {
+    const r = await fetch(`https://api.github.com/repos/${repo || state.gh.repo}${path}`, {
+      method, headers: { 'Authorization': 'Bearer ' + (token || getToken()), 'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined });
+    let data = null; try { data = await r.json(); } catch (e) {}
+    return { ok: r.ok, status: r.status, data };
+  }
+  const ghPathOf = i => i.ghPath || (i.ghPath = `idees/${iso(new Date(i.created))}-${i.project ? slug(i.project) + '-' : ''}${slug(i.title)}-${i.id.slice(-4)}.md`);
+  const pushing = new Set();
+  async function pushIdea(i, quiet) {
+    if (!ghReady()) { if (!quiet) openGh(); return false; }
+    if (!navigator.onLine) { if (!quiet) toast('Hors ligne : envoi plus tard'); return false; }
+    if (pushing.has(i.id)) return false; pushing.add(i.id);
+    try {
+      const path = ghPathOf(i); save();
+      const body = { message: `${i.ghSha ? 'Mise à jour' : 'Nouvelle idée'} : ${i.title}`, content: b64(ideaMd(i)) };
+      if (i.ghSha) body.sha = i.ghSha;
+      let r = await gh('PUT', '/contents/' + path.split('/').map(encodeURIComponent).join('/'), body);
+      if (!r.ok && (r.status === 409 || r.status === 422)) {   // modifié ailleurs : on récupère la version et on remplace
+        const cur = await gh('GET', '/contents/' + path.split('/').map(encodeURIComponent).join('/'));
+        if (cur.ok && cur.data && cur.data.sha) { body.sha = cur.data.sha; r = await gh('PUT', '/contents/' + path.split('/').map(encodeURIComponent).join('/'), body); }
+      }
+      if (!r.ok) throw new Error(r.status === 401 ? 'jeton refusé' : r.status === 404 ? 'dépôt introuvable ou jeton sans accès' : r.status === 403 ? 'droits insuffisants' : 'erreur ' + r.status);
+      i.ghSha = r.data.content.sha; i.ghAt = Date.now(); i.ghDirty = false; save();
+      if (state.mode === 'ideas' && !$('ideaDlg').open) render();
+      if (!quiet) toast('Envoyée sur GitHub ☁️'); else toast('☁️ Idée synchronisée');
+      return true;
+    } catch (e) {
+      toast('GitHub : ' + (e.message || 'échec de l\'envoi'));
+      return false;
+    } finally { pushing.delete(i.id); }
+  }
+  async function pushPending() {
+    const todo = state.ideas.filter(i => i.ghDirty || !i.ghAt);
+    let n = 0; for (const i of todo) if (await pushIdea(i, true)) n++;
+    return [n, todo.length];
+  }
+  function openGh() {
+    const g = state.gh || {};
+    $('ghRepo').value = g.repo || 'gcailloux/idees'; $('ghToken').value = getToken(); $('ghAuto').checked = g.auto !== false;
+    $('ghHint').textContent = getToken() ? 'Jeton enregistré sur ce téléphone.' : '';
+    $('menuDlg').open && $('menuDlg').close(); $('ghDlg').showModal();
+  }
+  function ghStore() {
+    const repo = $('ghRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$|\/$/g, '');
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { $('ghHint').textContent = 'Dépôt attendu sous la forme propriétaire/nom.'; return null; }
+    state.gh = { repo, auto: $('ghAuto').checked };
+    const t = $('ghToken').value.trim();
+    try { if (t) localStorage.setItem(TKEY, t); } catch (e) {}
+    save(); return repo;
+  }
+  $('mGh').onclick = openGh;
+  $('ghClose').onclick = () => $('ghDlg').close();
+  $('ghSave').onclick = () => { if (ghStore()) { $('ghDlg').close(); render(); toast('Réglages GitHub enregistrés'); } };
+  $('ghForget').onclick = () => { try { localStorage.removeItem(TKEY); } catch (e) {} $('ghToken').value = ''; $('ghHint').textContent = 'Jeton supprimé de ce téléphone.'; render(); };
+  $('ghTest').onclick = async () => {
+    const repo = ghStore(); if (!repo) return;
+    if (!getToken()) { $('ghHint').textContent = 'Colle d\'abord ton jeton.'; return; }
+    $('ghHint').textContent = 'Test en cours…';
+    try {
+      const r = await gh('GET', '');
+      if (!r.ok) { $('ghHint').textContent = r.status === 401 ? '❌ Jeton refusé.' : '❌ Dépôt introuvable, ou le jeton n\'y a pas accès.'; return; }
+      const priv = r.data.private;
+      $('ghHint').textContent = (r.data.permissions && r.data.permissions.push === false) ? '⚠️ Accès en lecture seule : donne « Contents : Read and write » au jeton.'
+        : priv ? '✅ Connexion OK, dépôt privé.' : '⚠️ Connexion OK, mais ce dépôt est PUBLIC : tes idées seraient visibles de tous.';
+    } catch (e) { $('ghHint').textContent = '❌ Pas de réseau ?'; }
+  };
+  $('ghPushAll').onclick = async () => {
+    if (!ghStore() || !getToken()) { $('ghHint').textContent = 'Configure d\'abord le dépôt et le jeton.'; return; }
+    $('ghHint').textContent = 'Envoi…'; const [n, tot] = await pushPending();
+    $('ghHint').textContent = tot ? `${n}/${tot} idée(s) envoyée(s).` : 'Rien en attente.'; render();
+  };
+  $('iPush').onclick = async () => { stopIdeaMic(); const i = saveIdea(true); if (!i) return; if (!(state.gh && state.gh.auto)) await pushIdea(i); else if (!ghReady()) openGh(); };
+  window.addEventListener('online', () => { if (state.gh && state.gh.auto && ghReady()) pushPending(); });
+
   // ---------- Démarrage ----------
   load(); migrate(); render();
+  if (state.gh && state.gh.auto && ghReady() && navigator.onLine) setTimeout(pushPending, 1500);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
