@@ -38,6 +38,10 @@
     display: flex; gap: 12px; align-items: flex-start; box-shadow: 0 1px 2px rgba(0,0,0,.06);
     transition: opacity .25s, transform .25s; }
   li.task.leaving { opacity: 0; transform: translateX(30px); }
+  li.task.p1 { box-shadow: inset 4px 0 0 var(--late), 0 1px 2px rgba(0,0,0,.06); }
+  li.task.p3 .title { color: var(--muted); }
+  .prio { flex: none; background: none; border: 0; padding: 2px 0 0; font-size: 18px; line-height: 1; opacity: .9; }
+  .meta .p1 { color: var(--late); font-weight: 600; }
   .check { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--accent);
     background: none; padding: 0; margin-top: 1px; display: grid; place-items: center; color: #fff; font-size: 16px; }
   .done .check { background: var(--accent); }
@@ -111,6 +115,7 @@
   </div>
   <div class="opts">
     <select id="newList" aria-label="Liste"></select>
+    <select id="newPrio" aria-label="Priorité"><option value="1">🔴 Haute</option><option value="2" selected>Normale</option><option value="3">⚪ Basse</option></select>
     <input type="date" id="newDue" aria-label="Échéance">
   </div>
   <div class="hint" id="hint"></div>
@@ -124,6 +129,8 @@
   <input id="eTitle">
   <label for="eList">Liste</label>
   <select id="eList"></select>
+  <label for="ePrio">Priorité</label>
+  <select id="ePrio"><option value="1">🔴 Haute</option><option value="2">Normale</option><option value="3">⚪ Basse</option></select>
   <label for="eDue">Échéance</label>
   <input type="date" id="eDue">
   <label for="eNotes">Notes</label>
@@ -163,6 +170,7 @@
   <p>🎤 <b>Dicter</b> : appuie sur le micro et parle ; le texte arrive dans le champ, vérifie puis ✓.
   Dis « <i>et puis</i> » pour dicter plusieurs tâches d'un coup.</p>
   <p>📅 Dans la dictée, « <i>pour demain</i> », « <i>pour vendredi</i> » ou « <i>pour le 15</i> » fixent l'échéance.</p>
+  <p>🔴 Dis « <i>urgent</i> » ou « <i>priorité haute</i> » (ou « <i>pas urgent</i> », « <i>priorité basse</i> ») pour la priorité. Touche le drapeau d'une tâche pour changer sa priorité.</p>
   <p>✔︎ Touche le rond pour cocher, touche le texte pour modifier.</p>
   <p>📱 Pour l'installer : menu de Chrome ⋮ → <i>Ajouter à l'écran d'accueil</i>.</p>
   <p>💾 Les tâches restent sur ce téléphone. Pense à <i>Sauvegarder</i> de temps en temps.</p>
@@ -192,6 +200,7 @@
       save();
     }
   }
+  function migrate() { state.tasks.forEach(t => { if (![1,2,3].includes(t.prio)) t.prio = 2; }); }
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); }
     catch (e) { toast('Enregistrement impossible sur cet appareil'); }
@@ -239,12 +248,23 @@
     }
     return { title: s.trim(), due };
   }
+  function parsePrio(text) {
+    let s = ' ' + text + ' ', prio = 0;
+    const rules = [
+      [/[\s,]+(?:pas urgente?|priorité basse|basse priorité|quand j'ai le temps|sans urgence)(?=[\s,.]|$)/i, 3],
+      [/[\s,]+(?:urgente?|priorité haute|haute priorité|prioritaire|important(?:e)?)(?=[\s,.]|$)/i, 1],
+      [/[\s,]+priorité normale(?=[\s,.]|$)/i, 2],
+    ];
+    for (const [r, v] of rules) { if (r.test(s)) { prio = v; s = s.replace(r, ' '); break; } }
+    return { text: s.replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, ''), prio };
+  }
   const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 
   // ---------- Rendu ----------
   let showDone = false;
   function visible(t) { return state.tab === 'Tout' || t.list === state.tab; }
   function sortTodo(a, b) {
+    if ((a.prio||2) !== (b.prio||2)) return (a.prio||2) - (b.prio||2);
     if (a.due && b.due) return a.due.localeCompare(b.due) || a.created - b.created;
     if (a.due) return -1; if (b.due) return 1;
     return a.created - b.created;
@@ -296,7 +316,7 @@
   }
   function item(t) {
     const li = document.createElement('li');
-    li.className = 'task' + (t.done ? ' done' : '');
+    li.className = 'task' + (t.done ? ' done' : '') + ' p' + (t.prio || 2);
     const c = document.createElement('button');
     c.className = 'check'; c.setAttribute('aria-label', t.done ? 'Décocher' : 'Cocher');
     c.textContent = t.done ? '✓' : '';
@@ -311,6 +331,14 @@
     b.append(ti); if (meta.childNodes.length) b.append(meta);
     b.onclick = () => openEdit(t);
     li.append(c, b);
+    if (!t.done) {
+      const f = document.createElement('button'); f.className = 'prio';
+      f.textContent = t.prio === 1 ? '🔴' : t.prio === 3 ? '⚪' : '🏳️';
+      f.setAttribute('aria-label', 'Changer la priorité');
+      f.onclick = () => { t.prio = t.prio === 1 ? 2 : t.prio === 2 ? 3 : 1; if (navigator.vibrate) navigator.vibrate(10); save(); render();
+        toast(t.prio === 1 ? 'Priorité haute' : t.prio === 3 ? 'Priorité basse' : 'Priorité normale'); };
+      li.append(f);
+    }
     return li;
   }
 
@@ -341,14 +369,15 @@
     const list = $('newList').value || state.lists[0];
     let n = 0;
     parts.forEach((p, i) => {
-      const { title, due } = parseDue(p);
+      const pp = parsePrio(p);
+      const { title, due } = parseDue(pp.text);
       if (!title) return;
-      state.tasks.push({ id: uid(), title: cap(title), list, due: due || $('newDue').value || '',
+      state.tasks.push({ id: uid(), title: cap(title), list, prio: pp.prio || +$('newPrio').value || 2, due: due || $('newDue').value || '',
         notes: '', done: false, created: Date.now() + i });
       n++;
     });
     if (!n) return;
-    save(); $('input').value = ''; $('newDue').value = ''; $('hint').textContent = '';
+    save(); $('input').value = ''; $('newDue').value = ''; $('newPrio').value = '2'; $('hint').textContent = '';
     render();
     toast(n > 1 ? `${n} tâches ajoutées` : 'Tâche ajoutée');
   }
@@ -376,8 +405,10 @@
     rec.onend = () => {
       listening = false; $('mic').classList.remove('listening');
       if ($('input').value.trim()) {
-        const p = parseDue($('input').value);
-        $('hint').textContent = p.due ? `Échéance repérée : ${dueLabel(p.due).txt.slice(3)} — vérifie puis ✓` : 'Vérifie puis appuie sur ✓';
+        const pp = parsePrio($('input').value), p = parseDue(pp.text), bits = [];
+        if (pp.prio === 1) bits.push('priorité haute'); else if (pp.prio === 3) bits.push('priorité basse');
+        if (p.due) bits.push('échéance ' + dueLabel(p.due).txt.slice(3));
+        $('hint').textContent = bits.length ? `Repéré : ${bits.join(', ')} — vérifie puis ✓` : 'Vérifie puis appuie sur ✓';
       } else if ($('hint').textContent === 'Je t\'écoute…') $('hint').textContent = '';
     };
     $('mic').onclick = () => {
@@ -391,14 +422,14 @@
   let editing = null;
   function openEdit(t) {
     editing = t;
-    $('eTitle').value = t.title; $('eList').value = t.list; $('eDue').value = t.due || ''; $('eNotes').value = t.notes || '';
+    $('eTitle').value = t.title; $('eList').value = t.list; $('ePrio').value = String(t.prio || 2); $('eDue').value = t.due || ''; $('eNotes').value = t.notes || '';
     $('editDlg').showModal();
   }
   $('eCancel').onclick = () => $('editDlg').close();
   $('eSave').onclick = () => {
     const title = $('eTitle').value.trim();
     if (title) editing.title = title;
-    editing.list = $('eList').value; editing.due = $('eDue').value; editing.notes = $('eNotes').value.trim();
+    editing.list = $('eList').value; editing.prio = +$('ePrio').value; editing.due = $('eDue').value; editing.notes = $('eNotes').value.trim();
     save(); $('editDlg').close(); render();
   };
   $('eDelete').onclick = () => {
@@ -429,7 +460,7 @@
       const s = JSON.parse(await f.text());
       if (!Array.isArray(s.tasks) || !Array.isArray(s.lists)) throw 0;
       if (!confirm(`Remplacer tes tâches actuelles par cette sauvegarde (${s.tasks.length} tâches) ?`)) return;
-      state = s; save(); render(); $('menuDlg').close(); toast('Sauvegarde restaurée');
+      state = s; migrate(); save(); render(); $('menuDlg').close(); toast('Sauvegarde restaurée');
     } catch (err) { alert('Ce fichier n\'est pas une sauvegarde valide.'); }
     e.target.value = '';
   };
@@ -464,7 +495,7 @@
   };
 
   // ---------- Démarrage ----------
-  load(); render();
+  load(); migrate(); render();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
